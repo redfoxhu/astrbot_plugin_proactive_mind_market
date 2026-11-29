@@ -3,7 +3,7 @@
 让 AstrBot 的机器人**自己决定**要不要主动、什么时候再醒、醒了之后干什么、要不要说话。
 v0.5 起按 **对话 / 爱好 / 临时** 三类作业管理节奏，一轮决策只在**同一个上下文**里注入一次人格、一次流水。
 
-- 插件名：`astrbot_plugin_proactive_mind`　版本：`0.6.0`
+- 插件名：`astrbot_plugin_proactive_mind`　版本：`0.5.1`
 - 适配：AstrBot `>= 4.24.0, < 5`（4.29.4 实机验证）
 - 依赖：无第三方包
 
@@ -142,16 +142,6 @@ python -m compileall -q .
 
 ## 更新日志
 
-### 0.6.0（上架合规版）
-
-- **日志合规**：`core/` 下全部模块移除 Python 内置 `logging`，统一改用
-  `from astrbot.api import logger`；未初始化环境（如单元测试）由 `core/logs.py`
-  提供静默兜底，不再出现 `logger is None`。
-- **提示词注入位置**：`inject_wake_hint` 在 `extra_user_content_parts` 不可用时，
-  不再改写 `req.system_prompt`（避免打断提示词缓存），改为追加一条临时上下文；
-  两处都不可用时本轮跳过注入。
-- 其余功能与 0.5.1 一致。
-
 ### 0.5.1
 
 - 修复：标记内容超过 64 字被正则拒掉导致"她给了时间却走随机兜底"（去掉长度上限）；话题存储上限 60 → 120 字。
@@ -191,17 +181,3 @@ python -m compileall -q .
 - 顶部三块（全局节奏 / 提示词 / 出站文本处理）并排等高布局，窄屏单列。
 - 会话卡显示下次话题、保底标记；轨迹区分 `reply_marker` / `reply_marker_think` / `random_fallback`。
 - "疑似复读"不再把"记录模式"这类结构套话当成复读。
-
----
-
-## 自测说明（上架版）
-
-`core/` 与 `main.py` 依赖 `astrbot.api.logger`，因此单元测试需要在已安装 AstrBot 的
-Python 环境里运行（例如 AstrBot 实例的 venv）：
-
-```bash
-python -B -m unittest discover -s tests -t .
-```
-
-若在独立环境运行，请把 AstrBot 的主目录加入 `PYTHONPATH`，否则会报
-`ModuleNotFoundError: No module named 'astrbot'`。

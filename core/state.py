@@ -19,7 +19,6 @@ from typing import Any
 
 from . import jobs as jobs_mod
 from . import timeutil
-from astrbot.api import logger
 
 STATE_VERSION = 2
 

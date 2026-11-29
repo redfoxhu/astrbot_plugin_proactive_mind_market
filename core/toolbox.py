@@ -10,13 +10,12 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 import json
+import logging
 import re
 from types import SimpleNamespace
 from typing import Any
-from astrbot.api import logger
 
-from .logs import fallback_logger
-
+LOGGER_NAME = "astrbot"
 MAX_CATALOG_ENTRIES = 24
 DESCRIPTION_LIMIT = 160
 PARAMETERS_LIMIT = 420
@@ -72,7 +71,7 @@ def deny_pattern(settings=None) -> re.Pattern[str]:
     try:
         return re.compile(raw, re.IGNORECASE)
     except re.error:
-        fallback_logger().warning(
+        logging.getLogger(LOGGER_NAME).warning(
             f"[proactive_mind] mind.tool_deny_pattern 非法，已退回默认：{raw!r}"
         )
         return DENY_NAME_PATTERN
@@ -163,7 +162,7 @@ def iter_tools(context) -> list[Any]:
                     seen.add(name)
                     tools.append(tool)
         except Exception as exc:
-            fallback_logger().debug(
+            logging.getLogger(LOGGER_NAME).debug(
                 f"[proactive_mind] 读取内置工具失败: {exc}"
             )
     return tools
@@ -302,7 +301,7 @@ def is_allowed(name: str, settings, *, for_catalog: bool = True) -> bool:
 def build_catalog(
     context,
     settings,
-    log: Any = None,
+    log: logging.Logger | None = None,
     *,
     allowed: list[str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -311,7 +310,7 @@ def build_catalog(
     Args:
         allowed: 额外的白名单（例如爱好轮只给内容类工具）；为空表示用配置里的白名单。
     """
-    log = fallback_logger(log)
+    log = log or logging.getLogger(LOGGER_NAME)
     whitelist = list(allowed) if allowed else settings.tool_whitelist
     pattern = deny_pattern(settings)
     search_ready = available_search_tools(context)  # 没配密钥的搜索工具直接不进目录
@@ -427,16 +426,40 @@ def describe_catalog(catalog: list[dict[str, Any]]) -> str:
 def make_event(context, umo: str, note: str = "[主动心智]", admin: bool = False):
     """构造合成事件，供需要 event 的工具（会话/身份/管理员判定）使用。
 
-    Args:
-        admin: 是否把事件身份标成管理员。受限工具（如 qts 的 ``browser_*``）
-            在工具侧会检查 ``event.is_admin()``，插件自己跑的轮次默认不带身份，
-            打开这个开关后这些工具才能正常调用。
+    与主流程的投递同一套版本适配：AstrBot 4.30 起 `CronMessageEvent` 已移除，
+    改用 `AgentWakeupEvent`；老版本回退旧类。构造不出来时返回 None。
     """
     try:
-        from astrbot.core.cron.events import CronMessageEvent
         from astrbot.core.platform.message_session import MessageSession
 
         session = MessageSession.from_str(umo)
+    except Exception as exc:  # pragma: no cover - 依赖宿主版本
+        logging.getLogger(LOGGER_NAME).debug(f"[proactive_mind] 构造合成事件失败: {exc}")
+        return None
+    # 新版：AgentWakeupEvent
+    try:
+        from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
+
+        platform = context.get_platform_inst(session.platform_id)
+        if platform is None:
+            raise RuntimeError(f"平台适配器 {session.platform_id!r} 不在线")
+        event = AgentWakeupEvent(
+            context=context,
+            session=session,
+            platform_meta=platform.meta(),
+            prompt=note,
+            source="plugin",
+            source_id=LOGGER_NAME,
+            role="admin" if admin else "member",
+        )
+        event.set_extra("proactive_mind", True)
+        return event
+    except Exception as exc:  # pragma: no cover - 依赖宿主版本
+        first_error = exc
+    # 老版：CronMessageEvent
+    try:
+        from astrbot.core.cron.events import CronMessageEvent
+
         event = CronMessageEvent(
             context=context,
             session=session,
@@ -448,8 +471,8 @@ def make_event(context, umo: str, note: str = "[主动心智]", admin: bool = Fa
                 event.role = "admin"
         return event
     except Exception as exc:  # pragma: no cover - 依赖宿主版本
-        fallback_logger().debug(
-            f"[proactive_mind] 构造合成事件失败: {exc}"
+        logging.getLogger(LOGGER_NAME).debug(
+            f"[proactive_mind] 构造合成事件失败: {exc}（新版错误：{first_error}）"
         )
         return None
 
@@ -505,12 +528,12 @@ async def execute_step(
     settings,
     *,
     step: dict[str, Any],
-    log: Any = None,
+    log: logging.Logger | None = None,
     event=None,
     timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """执行一个步骤，返回结构化结果。"""
-    log = fallback_logger(log)
+    log = log or logging.getLogger(LOGGER_NAME)
     name = str((step or {}).get("tool") or "").strip()
     arguments = (step or {}).get("args")
     if not isinstance(arguments, dict):
@@ -556,11 +579,11 @@ async def execute_steps(
     settings,
     *,
     steps: list[dict[str, Any]],
-    log: Any = None,
+    log: logging.Logger | None = None,
     event=None,
 ) -> list[dict[str, Any]]:
     """串行执行计划里的全部步骤（受 max_tool_calls 限制）。"""
-    log = fallback_logger(log)
+    log = log or logging.getLogger(LOGGER_NAME)
     limit = int(settings.max_tool_calls)
     if limit <= 0:
         return []

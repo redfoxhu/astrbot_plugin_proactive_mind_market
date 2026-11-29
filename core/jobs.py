@@ -13,7 +13,6 @@ import copy
 import uuid
 from datetime import datetime
 from typing import Any
-from astrbot.api import logger
 
 KIND_DIALOGUE = "dialogue"
 KIND_HOBBY = "hobby"

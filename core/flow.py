@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
-from astrbot.api import logger
 
-from .logs import fallback_logger
+LOGGER_NAME = "astrbot"
 
 BOT_LABEL = "我（Bot）"
 USER_LABEL = "用户"
@@ -78,7 +78,14 @@ def content_to_text(value: Any) -> str:
         if str(value.get("type") or "") in {"think", "reasoning"}:
             # 思考片段不是"消息内容"，不进入流水
             return ""
+        # 单值键：命中直接返回
         for key in ("text", "content", "message_str", "completion_text"):
+            if key in value and value.get(key) is not None:
+                inner = content_to_text(value.get(key))
+                if inner:
+                    return inner
+        # 容器键：平台历史常见 {"type":"bot","message":[{"type":"plain","text":"…"}]}
+        for key in ("message", "messages", "chain", "data", "items", "parts"):
             if key in value and value.get(key) is not None:
                 inner = content_to_text(value.get(key))
                 if inner:
@@ -98,16 +105,40 @@ def content_to_text(value: Any) -> str:
 
 
 def _maybe_json_text(text: str) -> str:
+    """把序列化过头的消息内容还原成纯文本。
+
+    平台历史里的 content 常见三种形态，都要认：
+    1. ``{"type": "bot", "message": [{"type": "plain", "text": "…"}]}``
+       —— 顶层没有 text，必须递归进 ``message``；
+    2. ``{"text": "…"}`` / ``{"content": "…"}``；
+    3. 被二次编码成字符串的 JSON（``"{\\"type\\":…}"``）。
+    另外，如果纯文本里还残留 ``\\uXXXX`` 转义（曾导致流水显示成乱码），也解码掉。
+    """
     stripped = text.strip()
-    if stripped.startswith("{") and stripped.endswith("}"):
+    if not stripped:
+        return text
+    if stripped[:1] in "{[\"":
         try:
             parsed = json.loads(stripped)
         except Exception:
-            return text
-        if isinstance(parsed, dict):
-            for key in ("text", "content"):
-                if key in parsed:
-                    return content_to_text(parsed[key])
+            parsed = None
+        if parsed is not None and not isinstance(parsed, (str, int, float, bool)):
+            if isinstance(parsed, dict) and str(parsed.get("type") or "") in {"think", "reasoning"}:
+                return ""  # 思考片段不进流水
+            extracted = content_to_text(parsed)
+            if extracted and extracted != stripped:
+                return extracted
+        elif isinstance(parsed, str) and parsed is not text:
+            nested = _maybe_json_text(parsed)
+            if nested:
+                return nested
+    if "\\u" in stripped:
+        try:
+            decoded = json.loads(f'"{stripped}"')
+        except Exception:
+            decoded = ""
+        if decoded and "\\u" not in decoded:
+            return decoded
     return text
 
 
@@ -272,9 +303,9 @@ def format_flow(items: list[FlowItem], max_chars: int = 12000) -> str:
 # ----------------------------------------------------------------------
 # LivingMemory 定位
 # ----------------------------------------------------------------------
-def find_livingmemory(settings, logger: Any = None):
+def find_livingmemory(settings, logger: logging.Logger | None = None):
     """在进程内定位 LivingMemory 插件实例，失败返回 None。"""
-    log = fallback_logger(logger)
+    log = logger or logging.getLogger(LOGGER_NAME)
     names = {settings.livingmemory_plugin_dir, "astrbot_plugin_livingmemory"}
     try:
         from astrbot.core.star.star import star_map
@@ -495,9 +526,9 @@ async def _read_platform(context, settings, umo: str, log):
     return items[-count:], "platform"
 
 
-async def read_flow(context, settings, umo: str, log: Any = None):
+async def read_flow(context, settings, umo: str, log: logging.Logger | None = None):
     """读取最近流水，返回 ``(items, source_used, warnings)``。"""
-    log = fallback_logger(log)
+    log = log or logging.getLogger(LOGGER_NAME)
     warnings: list[str] = []
     source = settings.flow_source
 

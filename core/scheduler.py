@@ -14,16 +14,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable
 
 from . import jobs as jobs_mod
 from . import timeutil
-from astrbot.api import logger
 
-from .logs import fallback_logger
-
+LOGGER_NAME = "astrbot"
 JOB_PREFIX = "pmind:"
 
 
@@ -35,11 +34,11 @@ class WakeScheduler:
         *,
         on_fire: Callable[..., Awaitable[Any] | Any],
         timezone_name: str = "",
-        logger: Any = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self._on_fire = on_fire
         self.tz = timeutil.resolve_tz(timezone_name)
-        self.log = fallback_logger(logger)
+        self.log = logger or logging.getLogger(LOGGER_NAME)
         self._scheduler = None
         self._started = False
         self._tasks: set[asyncio.Task] = set()

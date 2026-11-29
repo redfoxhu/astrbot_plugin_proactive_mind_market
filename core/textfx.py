@@ -9,11 +9,11 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
-from astrbot.api import logger
 
-from .logs import fallback_logger
+LOGGER_NAME = "astrbot"
 
 DEFAULT_SPLIT_PATTERN = ""
 DEFAULT_CLEANUP_PATTERN = ""
@@ -26,14 +26,14 @@ DEFAULT_REPLACE_RULES: list[dict[str, str]] = [
 ]
 
 
-def _compile(pattern: str, log: Any = None) -> re.Pattern[str] | None:
+def _compile(pattern: str, log: logging.Logger | None = None) -> re.Pattern[str] | None:
     text = str(pattern or "")
     if not text.strip():
         return None
     try:
         return re.compile(text, re.DOTALL)
     except re.error as exc:
-        (fallback_logger(log)).warning(
+        (log or logging.getLogger(LOGGER_NAME)).warning(
             f"[proactive_mind] 出站正则非法，已忽略 {text!r}: {exc}"
         )
         return None
