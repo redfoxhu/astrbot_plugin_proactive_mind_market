@@ -181,3 +181,15 @@ python -m compileall -q .
 - 顶部三块（全局节奏 / 提示词 / 出站文本处理）并排等高布局，窄屏单列。
 - 会话卡显示下次话题、保底标记；轨迹区分 `reply_marker` / `reply_marker_think` / `random_fallback`。
 - "疑似复读"不再把"记录模式"这类结构套话当成复读。
+
+## 合规与数据落点（市场版）
+
+- **日志**：全部模块统一 rom astrbot.api import logger，不使用内置 logging 模块、不自行 getLogger。
+- **数据落点**：生成图片、补丁备份、B 站 cookie 备份统一写在
+  data/plugin_data/astrbot_plugin_proactive_mind/ 下（sd/、lm_patch_backups/、ili_backups/），
+  不使用任何本机绝对路径；可用环境变量 SD_OUTPUT_DIR 另行指定出图目录。
+- **跨插件写入默认关闭**（需用户显式开启）：
+  - mind.lm_patch_enabled：给 LivingMemory 的 ormatting.py 打“相对时间”补丁（幂等 + 可 --revert）；
+  - mind.bili_sync_video_plugin：把 B 站 cookie 写回 video_storyboard 的配置。
+- **上下文注入**：通过 
+eq.extra_user_content_parts（_no_save）与会话历史追加，不改 system_prompt、不直写 data_v4.db。
